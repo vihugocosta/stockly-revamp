@@ -1,0 +1,133 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: employees
+    // Document ID: auto-generated
+    // Fields:
+    //   - name: string (required)
+    //   - photo: string (required)
+    //   - role: string (required)
+    //   - competencies: list of strings (required)
+    //
+    // Collection: tools
+    // Document ID: auto-generated
+    // Fields:
+    //   - name: string (required)
+    //   - description: string (required)
+    //   - requiredCompetencies: list of strings (required)
+    //   - totalQuantity: number (required)
+    //   - availableQuantity: number (required)
+    //
+    // Collection: movements
+    // Document ID: auto-generated
+    // Fields:
+    //   - toolId: string (required)
+    //   - employeeId: string (required)
+    //   - type: string (required, 'checkout' or 'checkin')
+    //   - date: string (required, ISO 8601 date string)
+    //   - quantity: number (required, positive)
+    //   - previousQuantity: number (optional)
+    //   - newQuantity: number (optional)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function hasOnlyAllowedFields(allowedFields) {
+      return request.resource.data.keys().hasOnly(allowedFields);
+    }
+
+    function hasRequiredFields(requiredFields) {
+      return request.resource.data.keys().hasAll(requiredFields);
+    }
+
+    function isValidString(field, minLen, maxLen) {
+      return request.resource.data[field] is string &&
+        request.resource.data[field].size() >= minLen &&
+        request.resource.data[field].size() <= maxLen;
+    }
+
+    function isValidList(field, maxSize) {
+      return request.resource.data[field] is list &&
+        request.resource.data[field].size() <= maxSize;
+    }
+
+    function isValidDateString(dateStr) {
+      return dateStr is string &&
+        dateStr.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*Z?$");
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidEmployee() {
+      return hasOnlyAllowedFields(['name', 'photo', 'role', 'competencies']) &&
+             hasRequiredFields(['name', 'photo', 'role', 'competencies']) &&
+             isValidString('name', 1, 100) &&
+             isValidString('photo', 0, 500) &&
+             isValidString('role', 1, 100) &&
+             isValidList('competencies', 20);
+    }
+
+    function isValidTool() {
+      return hasOnlyAllowedFields(['name', 'description', 'requiredCompetencies', 'totalQuantity', 'availableQuantity']) &&
+             hasRequiredFields(['name', 'description', 'requiredCompetencies', 'totalQuantity', 'availableQuantity']) &&
+             isValidString('name', 1, 100) &&
+             isValidString('description', 0, 500) &&
+             isValidList('requiredCompetencies', 20) &&
+             request.resource.data.totalQuantity is number &&
+             request.resource.data.totalQuantity >= 0 &&
+             request.resource.data.availableQuantity is number &&
+             request.resource.data.availableQuantity >= 0 &&
+             request.resource.data.availableQuantity <= request.resource.data.totalQuantity;
+    }
+
+    function isValidMovement() {
+      return hasOnlyAllowedFields(['toolId', 'employeeId', 'type', 'date', 'quantity', 'previousQuantity', 'newQuantity']) &&
+             hasRequiredFields(['toolId', 'employeeId', 'type', 'date', 'quantity']) &&
+             isValidString('toolId', 1, 100) &&
+             isValidString('employeeId', 1, 100) &&
+             (request.resource.data.type == 'checkout' || request.resource.data.type == 'checkin') &&
+             isValidDateString(request.resource.data.date) &&
+             request.resource.data.quantity is number &&
+             request.resource.data.quantity > 0 &&
+             (!('previousQuantity' in request.resource.data) || request.resource.data.previousQuantity is number) &&
+             (!('newQuantity' in request.resource.data) || request.resource.data.newQuantity is number);
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /employees/{employeeId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isValidEmployee();
+      allow update: if isAuthenticated() && isValidEmployee();
+      allow delete: if isAuthenticated();
+    }
+
+    match /tools/{toolId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isValidTool();
+      allow update: if isAuthenticated() && isValidTool();
+      allow delete: if isAuthenticated();
+    }
+
+    match /movements/{movementId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isValidMovement();
+      allow update: if isAuthenticated() && isValidMovement();
+      allow delete: if isAuthenticated();
+    }
+  }
+}
